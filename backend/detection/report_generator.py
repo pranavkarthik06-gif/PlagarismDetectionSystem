@@ -129,7 +129,7 @@ def assess_confidence(plagiarism_results: Dict, ai_results: Dict) -> Dict:
     elif total_sentences >= 10:
         factors.append({'factor': 'Sample size', 'level': 'medium', 'detail': f'{total_sentences} sentences analyzed'})
     else:
-        factors.append({'factor': 'Sample size', 'level': 'low', 'detail': f'Only {total_sentences} sentences — limited analysis'})
+        factors.append({'factor': 'Sample size', 'level': 'low', 'detail': f'Only {total_sentences} sentences - limited analysis'})
 
     # AI model availability
     model_used = ai_results.get('model_used', 'unknown')
@@ -147,7 +147,7 @@ def assess_confidence(plagiarism_results: Dict, ai_results: Dict) -> Dict:
     elif diff < 30:
         factors.append({'factor': 'Signal consistency', 'level': 'medium', 'detail': 'Some divergence between signals'})
     else:
-        factors.append({'factor': 'Signal consistency', 'level': 'low', 'detail': 'Significant divergence — manual review recommended'})
+        factors.append({'factor': 'Signal consistency', 'level': 'low', 'detail': 'Significant divergence - manual review recommended'})
 
     # Overall confidence
     levels = [f['level'] for f in factors]

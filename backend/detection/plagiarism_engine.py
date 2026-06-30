@@ -282,19 +282,19 @@ def _simulate_plagiarism_results(text: str, start_time: float) -> Dict:
         'heatmap': sentence_heatmap,
         'processing_time': round(time.time() - start_time, 2),
         'threshold_used': 75,
-        'note': 'Simulated results — AI model not loaded'
+        'note': 'Simulated results - AI model not loaded'
     }
 
 
 def _score_to_color(score: float) -> str:
     """Convert a similarity score (0-1) to a hex color for heatmap."""
     if score >= 0.85:
-        return '#EF4444'   # Red — high plagiarism
+        return '#EF4444'   # Red - high plagiarism
     elif score >= 0.75:
-        return '#F59E0B'   # Orange — moderate plagiarism
+        return '#F59E0B'   # Orange - moderate plagiarism
     elif score >= 0.60:
-        return '#FBBF24'   # Yellow — low concern
+        return '#FBBF24'   # Yellow - low concern
     elif score >= 0.40:
-        return '#A3E635'   # Light green — likely original
+        return '#A3E635'   # Light green - likely original
     else:
-        return '#10B981'   # Green — original
+        return '#10B981'   # Green - original

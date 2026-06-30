@@ -1,5 +1,5 @@
 """
-Academic Plagiarism & AI Content Detector — Flask Backend
+Academic Plagiarism & AI Content Detector - Flask Backend
 Main application with REST API endpoints.
 """
 
@@ -23,16 +23,40 @@ from backend.models import (
     get_all_scan_results, get_system_stats
 )
 
-# ─── App Setup ─────────────────────────────
+# --- App Setup -----------------------------
 app = Flask(__name__, static_folder=None)
 app.secret_key = 'academic-plagiarism-detector-secret-key-2024'
 CORS(app, supports_credentials=True)
+
+
+def sanitize_for_bson(obj):
+    """Recursively sanitize data to be BSON-safe for MongoDB.
+    Converts oversized ints, numpy types, etc. to safe Python types."""
+    if isinstance(obj, dict):
+        return {k: sanitize_for_bson(v) for k, v in obj.items()}
+    elif isinstance(obj, (list, tuple)):
+        return [sanitize_for_bson(v) for v in obj]
+    elif isinstance(obj, int):
+        # BSON max is 8-byte signed int
+        if obj > 2**63 - 1 or obj < -(2**63):
+            return float(obj)
+        return int(obj)  # also converts numpy int64 to Python int
+    elif isinstance(obj, float):
+        return float(obj)  # converts numpy float64
+    elif isinstance(obj, bool):
+        return bool(obj)
+    elif isinstance(obj, str):
+        return str(obj)
+    elif obj is None:
+        return None
+    else:
+        return str(obj)  # fallback: convert unknown types to string
 
 # Frontend directory
 FRONTEND_DIR = os.path.dirname(os.path.dirname(__file__))
 
 
-# ─── Serve Frontend ────────────────────────
+# --- Serve Frontend ------------------------
 
 @app.route('/')
 def serve_frontend():
@@ -44,7 +68,7 @@ def serve_static(filename):
     return send_from_directory(FRONTEND_DIR, filename)
 
 
-# ─── Auth Endpoints ────────────────────────
+# --- Auth Endpoints ------------------------
 
 @app.route('/api/signup', methods=['POST'])
 def signup():
@@ -101,29 +125,42 @@ def login():
     if not user:
         return jsonify({'error': 'Invalid email or password'}), 401
 
-    # Verify password
+    # Verify password - detect hash type to avoid bcrypt/sha256 mismatch
+    stored_hash = user.get('password_hash', '')
+    valid = False
     try:
         import bcrypt
-        valid = bcrypt.checkpw(data['password'].encode('utf-8'), user['password_hash'].encode('utf-8'))
-    except (ImportError, ValueError):
+        if stored_hash.startswith('$2b$') or stored_hash.startswith('$2a$') or stored_hash.startswith('$2y$'):
+            valid = bcrypt.checkpw(data['password'].encode('utf-8'), stored_hash.encode('utf-8'))
+        else:
+            import hashlib
+            valid = stored_hash == hashlib.sha256(data['password'].encode('utf-8')).hexdigest()
+    except ImportError:
         import hashlib
-        valid = user['password_hash'] == hashlib.sha256(data['password'].encode('utf-8')).hexdigest()
+        valid = stored_hash == hashlib.sha256(data['password'].encode('utf-8')).hexdigest()
+    except Exception as e:
+        print(f'[Login] Password check error: {e}')
+        valid = False
 
     if not valid:
         return jsonify({'error': 'Invalid email or password'}), 401
 
     # Check account status
     status = user.get('status', 'active')
-    role = data.get('role', user['role'])
-    if status == 'pending' and role != 'admin':
+    requested_role = data.get('role', user['role'])
+    actual_role = user['role']
+
+    # Enforce role check: user can only login with their assigned role
+    if requested_role != actual_role:
+        return jsonify({'error': f'Access denied. Your account is registered as "{actual_role}", not "{requested_role}".'}), 403
+
+    if status == 'pending' and actual_role != 'admin':
         return jsonify({'error': 'Your account is pending admin approval. Please wait for an administrator to approve your registration.'}), 403
     if status == 'rejected':
         return jsonify({'error': 'Your account access has been denied. Please contact the administrator.'}), 403
 
-    role = data.get('role', user['role'])
-
     session['user_id'] = user['id']
-    session['role'] = role
+    session['role'] = actual_role
 
     return jsonify({
         'message': 'Login successful',
@@ -131,7 +168,7 @@ def login():
             'id': user['id'],
             'full_name': user['full_name'],
             'email': user['email'],
-            'role': role,
+            'role': actual_role,
             'status': user['status']
         }
     })
@@ -143,7 +180,7 @@ def api_logout():
     return jsonify({'message': 'Logged out successfully'})
 
 
-# ─── Document Scanning ─────────────────────
+# --- Document Scanning ---------------------
 
 @app.route('/api/scan', methods=['POST'])
 def scan_document():
@@ -239,28 +276,36 @@ def scan_document():
         # Determine risk level
         risk_level = report['summary']['overall_risk_level']
 
+        # Sanitize report for MongoDB BSON compatibility
+        safe_report = sanitize_for_bson(report)
+
         # Save scan result
         scan_id = create_scan_result(
             document_id=doc_id,
-            plagiarism_score=report['summary']['plagiarism_score'],
-            ai_score=report['summary']['ai_content_score'],
+            plagiarism_score=float(report['summary']['plagiarism_score']),
+            ai_score=float(report['summary']['ai_content_score']),
             risk_level=risk_level,
-            report_json=report,
+            report_json=safe_report,
             processing_time=total_time
         )
 
-        print(f"[Scan] Analysis complete in {total_time}s — Plagiarism: {report['summary']['plagiarism_score']}%, AI: {report['summary']['ai_content_score']}%, Risk: {risk_level}")
+        print(f"[Scan] Analysis complete in {total_time}s - Plagiarism: {report['summary']['plagiarism_score']}%, AI: {report['summary']['ai_content_score']}%, Risk: {risk_level}")
 
         return jsonify({
             'success': True,
             'scan_id': scan_id,
             'document_id': doc_id,
-            'report': report
+            'report': safe_report
         })
 
     except Exception as e:
         import traceback
-        traceback.print_exc()
+        try:
+            traceback.print_exc()
+        except OSError:
+            # Windows console can't handle certain characters
+            err_str = traceback.format_exc()
+            print(err_str.encode('ascii', errors='replace').decode('ascii'))
         return jsonify({'error': f'Analysis failed: {str(e)}'}), 500
 
 
@@ -296,7 +341,7 @@ def get_document_report(doc_id):
     return jsonify(result)
 
 
-# ─── Admin/Stats Endpoints ─────────────────
+# --- Admin/Stats Endpoints -----------------
 
 @app.route('/api/stats', methods=['GET'])
 def get_stats():
@@ -340,8 +385,8 @@ def update_user_status_route(user_id):
     """Approve or reject a user by updating their status."""
     data = request.json or {}
     new_status = data.get('status')
-    if new_status not in ('active', 'rejected'):
-        return jsonify({'error': 'Status must be active or rejected'}), 400
+    if new_status not in ('active', 'rejected', 'suspended'):
+        return jsonify({'error': 'Status must be active, suspended, or rejected'}), 400
     from backend.models import update_user_status
     ok = update_user_status(user_id, new_status)
     if not ok:
@@ -349,7 +394,7 @@ def update_user_status_route(user_id):
     return jsonify({'message': f'User status updated to {new_status}', 'user_id': user_id, 'status': new_status})
 
 
-# ─── AI Reference Search ───────────────────
+# --- AI Reference Search -------------------
 
 @app.route('/api/references/search', methods=['POST'])
 def search_references():
@@ -368,9 +413,9 @@ def search_references():
     subject = data.get('subject', '')
     manual_keywords = data.get('keywords', [])
 
-    # ── Extract keywords from document text ──
+    # -- Extract keywords from document text --
     def extract_keywords(text, n=8):
-        """Simple TF-based keyword extractor — no external deps."""
+        """Simple TF-based keyword extractor - no external deps."""
         stopwords = {
             'the','a','an','and','or','but','in','on','at','to','for','of',
             'with','by','from','is','are','was','were','be','been','being',
@@ -403,7 +448,7 @@ def search_references():
 
     papers = []
 
-    # ── Try Semantic Scholar (primary) ──
+    # -- Try Semantic Scholar (primary) --
     try:
         ss_query = urllib.parse.quote(query)
         ss_url = (
@@ -450,7 +495,7 @@ def search_references():
     except Exception as e:
         print(f'[References] Semantic Scholar failed: {e}')
 
-    # ── Fallback: CrossRef ──
+    # -- Fallback: CrossRef --
     try:
         cr_query = urllib.parse.quote(query)
         cr_url = (
@@ -494,7 +539,7 @@ def search_references():
         return jsonify({'papers': [], 'query': query, 'source': 'none', 'error': str(e), 'keyword_used': query_terms})
 
 
-# ─── Health Check ──────────────────────────
+# --- Health Check --------------------------
 
 @app.route('/api/health', methods=['GET'])
 def health_check():
@@ -514,10 +559,10 @@ def health_check():
     })
 
 
-# ─── Seed Demo Data ────────────────────────
+# --- Seed Demo Data ------------------------
 
 def seed_demo_data():
-    """Create demo users for quick testing."""
+    """Create demo users for quick testing. Always ensures correct passwords."""
     import hashlib
 
     demos = [
@@ -526,20 +571,36 @@ def seed_demo_data():
         ('Admin User', 'admin@university.edu', '9876543212', 'admin'),
     ]
 
+    try:
+        import bcrypt
+        pw_hash = bcrypt.hashpw(b'password123', bcrypt.gensalt()).decode('utf-8')
+        hash_method = 'bcrypt'
+    except ImportError:
+        pw_hash = hashlib.sha256(b'password123').hexdigest()
+        hash_method = 'sha256'
+
     for name, email, phone, role in demos:
         existing = get_user_by_email(email)
         if not existing:
-            try:
-                import bcrypt
-                pw_hash = bcrypt.hashpw(b'password123', bcrypt.gensalt()).decode('utf-8')
-            except ImportError:
-                pw_hash = hashlib.sha256(b'password123').hexdigest()
-
             create_user(name, email, phone, pw_hash, role, 'active')
-            print(f"[Seed] Created demo user: {email} (role: {role}, password: password123)")
+            print(f"[Seed] Created demo user: {email} (role: {role}, hash: {hash_method}, password: password123)")
+        else:
+            # Always update password hash to ensure it's valid with the current method
+            stored = existing.get('password_hash', '')
+            needs_update = False
+            if hash_method == 'bcrypt' and not (stored.startswith('$2b$') or stored.startswith('$2a$')):
+                needs_update = True
+            elif hash_method == 'sha256' and (stored.startswith('$2b$') or stored.startswith('$2a$')):
+                needs_update = True
+            if needs_update:
+                from backend.models import get_db
+                get_db().users.update_one({'email': email}, {'$set': {'password_hash': pw_hash, 'status': 'active'}})
+                print(f"[Seed] Updated password hash for: {email} (now using {hash_method})")
+            else:
+                print(f"[Seed] Demo user already exists: {email} (role: {role})")
 
 
-# ─── Main ──────────────────────────────────
+# --- Main ----------------------------------
 
 if __name__ == '__main__':
     print("=" * 60)

@@ -26,7 +26,7 @@ def _get_classifier():
 
 
 def _get_gpt2_model():
-    """Skip heavy model — use statistical estimation."""
+    """Skip heavy model - use statistical estimation."""
     return None, None
 
 
@@ -38,7 +38,7 @@ def split_into_paragraphs(text: str) -> List[str]:
 
 def calculate_burstiness(text: str) -> Dict:
     """
-    Calculate burstiness — the variation in sentence lengths.
+    Calculate burstiness - the variation in sentence lengths.
     AI text tends to have low burstiness (uniform sentence lengths).
     Human text tends to have high burstiness (varied sentence lengths).
     """
@@ -229,7 +229,7 @@ def detect_ai_content(text: str) -> Dict:
         overall_verdict = 'High probability of AI-generated content'
         overall_confidence = 'high'
     elif overall_ai_score >= 50:
-        overall_verdict = 'Mixed content — likely contains AI-generated sections'
+        overall_verdict = 'Mixed content - likely contains AI-generated sections'
         overall_confidence = 'medium'
     elif overall_ai_score >= 25:
         overall_verdict = 'Mostly human-written with some AI-like patterns'
@@ -270,7 +270,7 @@ def _fallback_ai_score(text: str) -> float:
     # AI text tends to: have moderate sentence lengths, moderate vocab diversity
     score = 30.0
 
-    # Very uniform sentence lengths → more AI-like
+    # Very uniform sentence lengths -> more AI-like
     sent_lengths = [len(s.split()) for s in sentences if s.strip()]
     if len(sent_lengths) > 1:
         cv = np.std(sent_lengths) / np.mean(sent_lengths) if np.mean(sent_lengths) > 0 else 0
@@ -279,11 +279,11 @@ def _fallback_ai_score(text: str) -> float:
         elif cv < 0.4:
             score += 10
 
-    # Moderate vocab diversity → more AI-like
+    # Moderate vocab diversity -> more AI-like
     if 0.45 < vocab_diversity < 0.65:
         score += 10
 
-    # Longer average words → slightly more AI-like
+    # Longer average words -> slightly more AI-like
     if avg_word_len > 5.5:
         score += 5
 

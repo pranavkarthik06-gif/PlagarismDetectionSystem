@@ -33,7 +33,7 @@ if users:
     for u in users:
         print(f"  [{u.get('role','?'):8}]  {u.get('email','?'):35}  {u.get('full_name','?')}")
 else:
-    print("  (no users found — need to seed demo accounts)")
+    print("  (no users found - need to seed demo accounts)")
 
 print("\n=== Documents (latest 5) ===")
 docs = list(db.documents.find().sort('uploaded_at', -1).limit(5))

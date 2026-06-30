@@ -9,7 +9,7 @@ from datetime import datetime
 from bson import ObjectId
 from pymongo import MongoClient
 
-# ─── MongoDB Connection ────────────────────
+# --- MongoDB Connection --------------------
 # Set your MongoDB URI in environment variable or use default local
 MONGO_URI = os.environ.get(
     'MONGO_URI',
@@ -71,7 +71,7 @@ def _serialize(doc):
     return d
 
 
-# ─── User helpers ──────────────────────────
+# --- User helpers --------------------------
 
 def create_user(full_name, email, phone, password_hash, role='student', status='pending'):
     db = get_db()
@@ -139,7 +139,7 @@ def update_user_status(user_id, new_status):
         return False
 
 
-# ─── Document helpers ──────────────────────
+# --- Document helpers ----------------------
 
 def create_document(user_id, filename, original_text, word_count, subject=''):
     db = get_db()
@@ -221,7 +221,7 @@ def get_all_documents():
     return results
 
 
-# ─── Scan result helpers ───────────────────
+# --- Scan result helpers -------------------
 
 def create_scan_result(document_id, plagiarism_score, ai_score, risk_level, report_json, processing_time):
     db = get_db()
